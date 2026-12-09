@@ -43,7 +43,7 @@ body>button{box-sizing:border-box}
 strong[style]{font-size:min(4.8vw,5vh,28px)!important}
 @media(max-height:450px){h1{top:calc(var(--top) + 2%)}span{bottom:calc(var(--bottom) + 2%);font-size:min(4vh,16px)}}
 </style>
-<canvas></canvas><audio loop preload="auto" src="wishes.mp3"></audio><button><strong>Hello~</strong><h1>Merry Christmas</h1><span>小橘子，圣诞快乐</span></button>
+<canvas></canvas><audio loop preload="none" src="wishes.mp3"></audio><button><strong>Hello~</strong><h1>Merry Christmas</h1><span>小橘子，圣诞快乐</span></button>
 <div class="viewer" hidden role="dialog" aria-label="视频播放">
 <button aria-label="关闭">×</button>
 <video controls preload="auto" playsinline webkit-playsinline x5-playsinline="true"></video><p></p><button id="retry" hidden>重新播放</button>
@@ -127,11 +127,50 @@ const notice=viewer.querySelector('p')
 const closeButton=viewer.querySelector('button')
 const retry=document.querySelector('#retry')
 let nextIndex=0, activeIndex=0, attempt=0, timer
+const localFile=location.protocol==='file:'
+function cacheClip(index){
+ const clip=clips[index]
+ if(clip.pending)return clip.pending
+ const source='cached-'+(index+1)+'.mp4'
+ if(localFile){
+  clip.url=source
+  return Promise.resolve(source)
+ }
+ clip.pending=new Promise((resolve,reject)=>{
+  const request=new XMLHttpRequest()
+  request.open('GET',source)
+  request.responseType='blob'
+  request.timeout=120000
+  request.onprogress=e=>{
+   if(!viewer.hidden && activeIndex===index && e.lengthComputable){
+    notice.textContent='正在缓存 '+Math.floor(100*e.loaded/e.total)+'%'
+   }
+  }
+  request.onload=()=>{
+   if(request.status!==200 || !request.response.size){reject();return}
+   clip.url=URL.createObjectURL(request.response)
+   resolve(clip.url)
+  }
+  request.ontimeout=request.onerror=()=>reject()
+  request.send()
+ }).catch(error=>{
+  clip.pending=null
+  throw error
+ })
+ return clip.pending
+}
+async function warmCache(){
+ for(let i=0;i<clips.length;i++){
+  try{await cacheClip(i)}catch{ /* Retry on demand. */ }
+ }
+}
 function preloadNext(){
  player.poster=clips[nextIndex].poster
- player.src=clips[nextIndex].src
+ if(clips[nextIndex].url)player.src=clips[nextIndex].url
+ else player.removeAttribute('src')
  player.load()
 }
+warmCache()
 function failed(){
  if(viewer.hidden)return
  clearTimeout(timer)
@@ -157,14 +196,29 @@ player.onplaying=()=>{
 function playCurrent(){
  const id=++attempt
  retry.hidden=true
- buffering()
- player.play().catch(()=>{if(id===attempt)failed()})
+ notice.textContent='正在缓存…'
+ const play=url=>{
+  if(id!==attempt || viewer.hidden)return
+  if(player.getAttribute('src')!==url || player.error){
+   player.src=url
+   player.load()
+  }
+  buffering()
+  player.play().catch(error=>{
+   if(id!==attempt)return
+   failed()
+   if(error.name==='NotAllowedError'){
+    notice.textContent='已缓存，点击播放'
+    retry.textContent='点击播放'
+   }
+  })
+ }
+ const clip=clips[activeIndex]
+ if(clip.direct)play(clip.src)
+ else if(clip.url)play(clip.url)
+ else cacheClip(activeIndex).then(play,()=>{if(id===attempt)failed()})
 }
-retry.onclick=()=>{
- player.src=player.getAttribute('src')===clips[activeIndex].src ? clips[activeIndex].backup : clips[activeIndex].src
- player.load()
- playCurrent()
-}
+retry.onclick=playCurrent
 function closeVideo(){
  if(viewer.hidden)return
  viewer.hidden=true
@@ -180,7 +234,13 @@ closeButton.onclick=closeVideo
 viewer.onclick=e=>{if(e.target===viewer)closeVideo()}
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeVideo()})
 player.onended=closeVideo
-player.onerror=failed
+player.onerror=()=>{
+ if(viewer.hidden || !player.hasAttribute('src'))return
+ const clip=clips[activeIndex]
+ if(clip.direct){failed();return}
+ clip.direct=true
+ playCurrent()
+}
 // Fixed height and azimuth on the same cone as the lights.
 const branches=[.34,.63,.85,.41,.67,.88].map((height,index)=>[
  height, Math.PI/2-index*tau/clips.length
@@ -221,7 +281,7 @@ function playNext(){
  viewer.hidden=false
  activeIndex=nextIndex
  closeButton.focus({preventScroll:true})
- if(player.error)player.load()
+ retry.textContent="重新播放"
  playCurrent()
 }
 let step=0
