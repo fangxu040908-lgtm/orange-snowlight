@@ -41,6 +41,7 @@ strong[style]{font-size:min(4.8vw,5vh,28px)!important}
 @media(max-height:450px){h1{top:calc(var(--top) + 2%)}span{bottom:calc(var(--bottom) + 2%);font-size:min(4vh,16px)}}
 #sound{inset:calc(var(--top) + 6px) 8px auto auto;width:auto;height:32px;padding:0 10px;color:#ffe6b6;background:#061427bb;border-radius:16px;font:13px sans-serif;z-index:1100}
 #sound[hidden]{display:none}
+.viewer[aria-busy="true"]::before{content:'照片加载中…';color:#ffe4a2;pointer-events:none}
 </style>
 <canvas></canvas><audio autoplay loop preload="auto" playsinline></audio><button><strong>Hello~</strong><h1>Merry Christmas</h1><span>小橘子，圣诞快乐</span></button>
 <div class="viewer" hidden role="dialog" aria-label="照片预览">
@@ -197,7 +198,10 @@ if(localFile){
 }
 const viewer=document.querySelector('.viewer')
 const photo=viewer.querySelector('img')
-photo.onload=fitPhoto
+photo.onerror=()=>{
+ viewer.removeAttribute('aria-busy')
+ closePhoto()
+}
 const closeButton=viewer.querySelector('button')
 let nextIndex=0
 function closePhoto(){
@@ -220,7 +224,7 @@ function preparePhoto(index){
  image.decoding='async'
  image.fetchPriority='low'
  const number=index+1
- image.src='light/'+number+'.webp'
+ image.src='light/'+number+'.webp?v=720q94'
  image.onerror=()=>{
   image.onerror=null
   image.src='photos/'+number+(number>=2 && number<=10 ? '.png' : '.jpg')
@@ -265,14 +269,19 @@ function hangOrnaments(elapsed,rotation){
   card.classList.toggle('next',nextIndex===i)
  })
 }
-let photoTicket=0
+
 function showNextPhoto(){
- const ticket=++photoTicket
+
  const full=preparePhoto(nextIndex)
- const thumb=cards[nextIndex].firstElementChild
- photo.src=full.complete && full.naturalWidth ? full.src : thumb.src
- const reveal=()=>{if(ticket===photoTicket && !viewer.hidden)photo.src=full.src}
- if(!full.naturalWidth)full.addEventListener('load',reveal,{once:true})
+ full.fetchPriority='high'
+ photo.hidden=true
+ photo.onload=()=>{
+  fitPhoto()
+  photo.hidden=false
+  viewer.removeAttribute('aria-busy')
+ }
+ viewer.setAttribute('aria-busy','true')
+ photo.src=full.src
  photo.alt='第 '+(nextIndex+1)+' 张照片'
  nextIndex=(nextIndex+1)%cards.length
  preparePhoto(nextIndex)
