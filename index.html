@@ -19,7 +19,7 @@ strong:after{content:'✦';display:block;font:18px Georgia;color:#ffc485;margin-
 @keyframes appear{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
 @keyframes pulse{to{opacity:.28;transform:scale(.75)}}
 
-.clip{position:fixed;pointer-events:none;transform:translate(-50%,-50%);aspect-ratio:1;border-radius:50%;border:2px solid #ffe4a2;box-shadow:0 0 12px #ffc56094;background:#102337}
+.clip{position:fixed;left:50%;top:var(--tree-top);width:var(--fruit);will-change:transform,opacity;pointer-events:none;transform:translate(-50%,-50%);aspect-ratio:1;border-radius:50%;border:2px solid #ffe4a2;box-shadow:0 0 12px #ffc56094;background:#102337}
 .clip img{width:100%;height:100%;border-radius:50%;object-fit:cover;object-position:center 36%}
 .clip:before{content:"";position:absolute;left:39%;width:22%;height:12%;top:-12%;background:linear-gradient(90deg,#a66925,#fff1ad,#ad7229);border-radius:3px 3px 0 0}
 .clip:after{content:"";position:absolute;inset:0;border-radius:50%;box-shadow:inset 0 -4px 8px #27130077,inset 3px 4px 6px #fff6}
@@ -65,7 +65,9 @@ function resize(){
  treeHeight=Math.min(usable*.56,size*1.65)
  treeTop=top+usable*.5-treeHeight/2
  canvas.style.height=h+'px' 
- const ratio=Math.min(devicePixelRatio,2)
+ document.documentElement.style.setProperty('--tree-top',treeTop+'px')
+ document.documentElement.style.setProperty('--fruit',Math.min(68,size*.122)+'px')
+ const ratio=Math.min(devicePixelRatio,1.5,Math.sqrt(900000/(w*h)))
  canvas.width=w*ratio; canvas.height=h*ratio
  ctx.setTransform(canvas.width/w,0,0,canvas.height/h,0,0)
  ctx.translate(w/2,treeTop)
@@ -85,15 +87,16 @@ function light(x,y,r,color,alpha){
  ctx.globalAlpha=Math.min(1,alpha)
  ctx.drawImage(sprites[color],x-r,y-r,r*2,r*2)
 }
-const points=[],snow=Array.from({length:180},()=>[rand(),rand(),rand()])
-for(let i=0;i<4700;i++){
+const leafCount=1850
+const points=[],snow=Array.from({length:88},()=>[rand(),rand(),rand()])
+for(let i=0;i<leafCount;i++){
  const y=Math.sqrt(rand()),a=rand()*tau
  const radius=y*.57*(.68+.32*((y*8)%1)**.6)*Math.sqrt(rand())
- points.push({y,a,radius,color:i%5===0?2:i%2,r:2+rand()*4})
+ points.push({y,a,radius,color:i%5===0?2:i%2,r:3+rand()*6})
 }
-for(let i=0;i<850;i++){
- const y=i/850
- points.push({y,a:y*tau*5.2,radius:.55*y+.012,color:i%10?3:4,r:i%10?3:11,wire:true})
+for(let i=0;i<440;i++){
+ const y=i/440
+ points.push({y,a:y*tau*5.2,radius:.55*y+.012,color:i%10?3:4,r:i%10?4:12,wire:true})
 }
 for(let i=0;i<220;i++){
  const y=Math.sqrt(rand())
@@ -187,7 +190,9 @@ const photo=viewer.querySelector('img')
 const closeButton=viewer.querySelector('button')
 let nextIndex=0
 function closePhoto(){
+ if(viewer.hidden)return
  viewer.hidden=true
+ scheduleFrame()
  button.focus({preventScroll:true})
 }
 closeButton.onclick=closePhoto
@@ -197,6 +202,24 @@ const branches=[]
 for(const [height,count,phase] of [[.24,2,0],[.40,3,.8],[.56,3,1.85],[.72,4,.35],[.89,4,1.14]]){
  for(let i=0;i<count;i++)branches.push([height,Math.PI/2+phase-i*tau/count])
 }
+const previews=new Map()
+function preparePhoto(index){
+ if(previews.has(index))return previews.get(index)
+ const image=new Image()
+ image.decoding='async'
+ image.fetchPriority='low'
+ const number=index+1
+ image.src='light/'+number+'.webp'
+ image.onerror=()=>{
+  image.onerror=null
+  image.src='photos/'+number+(number>=2 && number<=10 ? '.png' : '.jpg')
+ }
+ previews.set(index,image)
+ for(const key of previews.keys()){
+  if(previews.size>3)previews.delete(key)
+ }
+ return image
+}
 const cards=branches.map((_,index)=>{
  const card=document.createElement('div')
  card.className='clip'
@@ -205,7 +228,8 @@ const cards=branches.map((_,index)=>{
  const number=index+1
  image.decoding='async'
  image.fetchPriority='low'
- image.src='photos/'+number+(number>=2 && number<=10 ? '.png' : '.jpg')
+ image.dataset.src='light/t'+number+'.webp'
+ image.onerror=()=>{image.onerror=null;image.src=preparePhoto(index).src}
  image.alt=''
  card.append(image)
  document.body.append(card)
@@ -223,18 +247,24 @@ function hangOrnaments(elapsed,rotation){
   const visibility=Math.min(1,Math.max(0,(depth+.09)/.4))
   card.hidden=visibility===0
   if(card.hidden)return
-  card.style.left=(w/2+x*size)+'px'
-  card.style.top=(treeTop+y*treeHeight)+'px'
-  card.style.width=Math.min(68,size*.122)*(.84+.16*depth)+'px'
+  const scale=.84+.16*depth
+  card.style.transform='translate3d('+(x*size)+'px,'+(y*treeHeight)+'px,0) translate(-50%,-50%) scale('+scale+')'
   card.style.opacity=visibility*Math.max(0,Math.min(1,(elapsed-3.1-i*.09)*3))
   card.style.zIndex=String(20+Math.round(depth*10))
   card.classList.toggle('next',nextIndex===i)
  })
 }
+let photoTicket=0
 function showNextPhoto(){
- photo.src=cards[nextIndex].firstElementChild.src
+ const ticket=++photoTicket
+ const full=preparePhoto(nextIndex)
+ const thumb=cards[nextIndex].firstElementChild
+ photo.src=full.complete && full.naturalWidth ? full.src : thumb.src
+ const reveal=()=>{if(ticket===photoTicket && !viewer.hidden)photo.src=full.src}
+ if(!full.naturalWidth)full.addEventListener('load',reveal,{once:true})
  photo.alt='第 '+(nextIndex+1)+' 张照片'
  nextIndex=(nextIndex+1)%cards.length
+ preparePhoto(nextIndex)
  viewer.hidden=false
  closeButton.focus({preventScroll:true})
 }
@@ -257,6 +287,11 @@ button.onclick=()=>{
   if(performance.now()-start>=3100)showNextPhoto()
   return
  }
+ for(const card of cards){
+  const image=card.firstElementChild
+  image.src=image.dataset.src
+ }
+ preparePhoto(0)
  start=performance.now()
 }
 function sparkle(x,y,r,alpha){
@@ -271,8 +306,28 @@ function sparkle(x,y,r,alpha){
  }
  ctx.fill()
 }
+let scheduled=false
+function scheduleFrame(){
+ if(scheduled || document.hidden || !viewer.hidden)return
+ scheduled=true
+ requestAnimationFrame(now=>{
+  scheduled=false
+  frame(now)
+ })
+}
+document.addEventListener('visibilitychange',scheduleFrame)
+let lastFrame=0, slowFrames=0, foliage=leafCount
 function frame(now){
- if(!viewer.hidden){requestAnimationFrame(frame);return}
+ if(!viewer.hidden || document.hidden)return
+ const delta=now-lastFrame
+ lastFrame=now
+ if(start!==null && delta<150){
+  slowFrames=Math.max(0,slowFrames+(delta>24 ? 2 : -1))
+  if(slowFrames>=18 && foliage>650){
+   foliage=Math.max(650,foliage-300)
+   slowFrames=0
+  }
+ }
  const t=now/1000,elapsed=start===null?-1:(now-start)/1000
  ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over'
  ctx.fillStyle=sky;ctx.fillRect(-w/2-1,-treeTop-1,w+2,h+2)
@@ -281,15 +336,18 @@ function frame(now){
   light((x-.5)*w+10*Math.sin(t+y*88),((y+t*(.009+.035*z))%1)*h-treeTop,1+z*5,5,.25+.6*z)
  }
  if(start===null){
-  requestAnimationFrame(frame)
+  scheduleFrame()
   return
  }
  ctx.save();ctx.scale(size/420,treeHeight/420)
  ctx.save();ctx.translate(0,435);ctx.scale(1,.105);light(0,0,290,0,.32);ctx.restore()
  const rotation=(elapsed-3.6)*tau/30
- for(const p of points){
+ for(let i=0;i<points.length;i++){
+  if(i===foliage)i=leafCount
+  const p=points[i]
   const angle=p.a+rotation,depth=Math.sin(angle)
   const lit=Math.min(1,Math.max(0,(elapsed-2.7*(1-p.y))*4))
+  if(!lit)continue
   const brightness=(.66+.32*depth)*(.78+.22*Math.sin(t*2+p.a*19))
   const alpha=lit*(p.ornament ? 1.65 : p.wire ? .86 : .64)
   const x=420*p.radius*Math.cos(angle)
@@ -328,7 +386,7 @@ function frame(now){
  }
  ctx.restore()
  hangOrnaments(elapsed,rotation)
- requestAnimationFrame(frame)
+ scheduleFrame()
 }
-requestAnimationFrame(frame)
+scheduleFrame()
 </script></html>
