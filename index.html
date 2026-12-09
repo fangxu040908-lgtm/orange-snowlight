@@ -45,7 +45,7 @@ strong[style]{font-size:min(4.8vw,5vh,28px)!important}
 #sound{inset:calc(var(--top) + 6px) 8px auto auto;width:auto;height:32px;padding:0 10px;color:#ffe6b6;background:#061427bb;border-radius:16px;font:13px sans-serif;z-index:1100}
 #sound[hidden]{display:none}
 </style>
-<canvas></canvas><audio loop preload="auto" playsinline src="wishes.mp3"></audio><button><strong>Hello~</strong><h1>Merry Christmas</h1><span>小橘子，圣诞快乐</span></button>
+<canvas></canvas><audio loop preload="auto" playsinline></audio><button><strong>Hello~</strong><h1>Merry Christmas</h1><span>小橘子，圣诞快乐</span></button>
 <div class="viewer" hidden role="dialog" aria-label="视频播放">
 <button aria-label="关闭">×</button>
 <video controls preload="auto" playsinline webkit-playsinline x5-playsinline="true"></video><p></p><button id="retry" hidden>重新播放</button>
@@ -110,25 +110,65 @@ const music=document.querySelector('audio')
 const clips=Array.from({length:6},(_,i)=>({src:'mobile-'+(i+1)+'.mp4',backup:(i+1)+'.mp4',poster:(i+1)+'.jpg'}))
 const sound=document.querySelector('#sound')
 let musicWanted=false
+let songReady=false
+let loadingSong=false
 let cacheStarted=false
+function showSound(text){
+ sound.textContent=text
+ sound.hidden=false
+}
 function startMusic(){
- if(!musicWanted)return
- if(music.error)music.load()
+ if(!musicWanted || !songReady || !music.paused)return
  music.muted=false
- music.play().catch(()=>{sound.hidden=!musicWanted})
+ music.play().catch(()=>showSound('点击播放音乐'))
 }
-music.onplaying=()=>{
- sound.hidden=true
- if(!cacheStarted){
-  cacheStarted=true
-  warmCache()
+function loadSong(){
+ if(loadingSong)return
+ loadingSong=true
+ showSound('音乐加载中…')
+ const request=new XMLHttpRequest()
+ request.open('GET','full-song.mp3')
+ request.responseType='arraybuffer'
+ request.timeout=120000
+ request.onprogress=e=>{
+  if(e.lengthComputable)showSound('音乐 '+Math.floor(e.loaded*100/e.total)+'%')
  }
+ function failedSong(){
+  loadingSong=false
+  showSound('重试加载音乐')
+ }
+ request.onerror=request.ontimeout=failedSong
+ request.onload=()=>{
+  if(request.status!==200 || request.response.byteLength!==2002174){
+   failedSong()
+   return
+  }
+  loadingSong=false
+  music.src=URL.createObjectURL(new Blob([request.response],{type:'audio/mpeg'}))
+  music.load()
+  songReady=true
+  sound.hidden=true
+  startMusic()
+  if(!cacheStarted){
+   cacheStarted=true
+   warmCache()
+  }
+ }
+ request.send()
 }
-music.onpause=()=>{sound.hidden=!musicWanted}
-music.onerror=()=>{sound.hidden=!musicWanted}
-sound.onclick=startMusic
+music.onplaying=()=>{sound.hidden=true}
+music.onpause=()=>{if(musicWanted)showSound('继续播放音乐')}
+music.onerror=()=>{
+ songReady=false
+ showSound('重试加载音乐')
+}
+sound.onclick=()=>{
+ musicWanted=true
+ if(songReady)startMusic()
+ else if(!localFile)loadSong()
+}
 document.addEventListener('visibilitychange',()=>{
- if(!document.hidden && musicWanted)startMusic()
+ if(!document.hidden)startMusic()
 })
 document.addEventListener('WeixinJSBridgeReady',startMusic)
 function duckMusic(active){
@@ -183,12 +223,13 @@ function preloadNext(){
  else player.removeAttribute('src')
  player.load()
 }
-setTimeout(()=>{
- if(!cacheStarted){
-  cacheStarted=true
-  warmCache()
- }
-},4000)
+if(localFile){
+ music.src='wishes.mp3'
+ songReady=true
+ warmCache()
+}else{
+ loadSong()
+}
 function failed(){
  if(viewer.hidden)return
  clearTimeout(timer)
