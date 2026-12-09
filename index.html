@@ -35,11 +35,18 @@ span{bottom:calc(var(--bottom) + 5%);font-size:clamp(14px,4vw,20px)}
 video{width:100vw;height:calc(var(--screen) - var(--top) - var(--bottom) - 96px)}
 body>button{padding:var(--top) 3vw var(--bottom)}
 @media (orientation:landscape){strong[style]{font-size:min(5.5vh,24px)!important;line-height:1.45!important}strong:after{margin-top:4px}}
+.viewer p{position:absolute;top:10%;pointer-events:none;color:white;text-shadow:0 1px 4px black}
+#retry{inset:0;margin:auto;width:130px;border-radius:24px;background:#ffe4b3;color:#162236;font-size:16px}
+body>button,.viewer{height:var(--screen);bottom:auto}
+canvas{display:block;bottom:auto}
+body>button{box-sizing:border-box}
+strong[style]{font-size:min(4.8vw,5vh,28px)!important}
+@media(max-height:450px){h1{top:calc(var(--top) + 2%)}span{bottom:calc(var(--bottom) + 2%);font-size:min(4vh,16px)}}
 </style>
 <canvas></canvas><audio loop preload="auto" src="wishes.mp3"></audio><button><strong>Hello~</strong><h1>Merry Christmas</h1><span>小橘子，圣诞快乐</span></button>
 <div class="viewer" hidden role="dialog" aria-label="视频播放">
 <button aria-label="关闭">×</button>
-<video controls playsinline webkit-playsinline></video><p></p>
+<video controls preload="auto" playsinline webkit-playsinline x5-playsinline="true"></video><p></p><button id="retry" hidden>重新播放</button>
 </div>
 <script>
 const canvas=document.querySelector('canvas'), ctx=canvas.getContext('2d')
@@ -47,24 +54,26 @@ const message=document.querySelector('span'),button=document.querySelector('butt
 const tau=Math.PI*2,rand=Math.random
 let w,h,size,treeHeight,treeTop,start=null,sky
 function resize(){
- w=innerWidth
- h=innerHeight
+ const viewport=window.visualViewport
+ w=document.documentElement.clientWidth
+ h=viewport && Math.abs(viewport.scale-1)<.01 ? viewport.height : innerHeight
  document.documentElement.style.setProperty('--screen',h+'px')
  const style=getComputedStyle(button)
  const top=parseFloat(style.paddingTop)
  const usable=h-top-parseFloat(style.paddingBottom)
  size=Math.min(usable*.59,w*.81)
- treeHeight=Math.min(usable*.60,size*1.65)
- treeTop=top+usable*.52-treeHeight/2
+ treeHeight=Math.min(usable*.56,size*1.65)
+ treeTop=top+usable*.5-treeHeight/2
  canvas.style.height=h+'px' 
  const ratio=Math.min(devicePixelRatio,2)
  canvas.width=w*ratio; canvas.height=h*ratio
- ctx.setTransform(ratio,0,0,ratio,w/2,treeTop)
+ ctx.setTransform(canvas.width/w,0,0,canvas.height/h,0,0)
+ ctx.translate(w/2,treeTop)
  sky=ctx.createRadialGradient(0,size*.63,0,0,size*.55,h*.75)
  sky.addColorStop(0,'#104355');sky.addColorStop(.48,'#071c34');sky.addColorStop(1,'#010514')
 }
 resize();onresize=resize
-window.visualViewport?.addEventListener("resize",resize)
+if(window.visualViewport)window.visualViewport.addEventListener('resize',resize)
 const colors=['#4affce','#039f94','#b4ffed','#ffac36','#fff1ab','#ffffff','#ff244f','#ff50bd','#9154ff','#438aff','#ff781e']
 const sprites=colors.map(color=>{
  const tile=document.createElement('canvas');tile.width=tile.height=64
@@ -95,7 +104,7 @@ const notes=['这是我给你准备的圣诞树~', `小橘子~
 我很荣幸可以和你相识~，
 希望我可以一直在你的身边~`]
 const music=document.querySelector('audio')
-const clips=Array.from({length:6},(_,i)=>({src:(i+1)+'.mp4',poster:(i+1)+'.jpg'}))
+const clips=Array.from({length:6},(_,i)=>({src:'mobile-'+(i+1)+'.mp4',backup:(i+1)+'.mp4',poster:(i+1)+'.jpg'}))
 let audioContext, gain
 function prepareMusic(){
  const AudioEngine=window.AudioContext || window.webkitAudioContext
@@ -116,13 +125,54 @@ const viewer=document.querySelector('.viewer')
 const player=viewer.querySelector('video')
 const notice=viewer.querySelector('p')
 const closeButton=viewer.querySelector('button')
-let nextIndex=0
+const retry=document.querySelector('#retry')
+let nextIndex=0, activeIndex=0, attempt=0, timer
+function preloadNext(){
+ player.poster=clips[nextIndex].poster
+ player.src=clips[nextIndex].src
+ player.load()
+}
+function failed(){
+ if(viewer.hidden)return
+ clearTimeout(timer)
+ notice.textContent='视频未能播放，请点击重试'
+ retry.hidden=false
+ duckMusic(false)
+}
+function buffering(){
+ if(viewer.hidden || !retry.hidden)return
+ notice.textContent='视频加载中…'
+ clearTimeout(timer)
+ timer=setTimeout(failed,12000)
+}
+player.onwaiting=buffering
+player.onplaying=()=>{
+ if(viewer.hidden)return
+ clearTimeout(timer)
+ notice.textContent=''
+ retry.hidden=true
+ duckMusic(true)
+ nextIndex=(activeIndex+1)%clips.length
+}
+function playCurrent(){
+ const id=++attempt
+ retry.hidden=true
+ buffering()
+ player.play().catch(()=>{if(id===attempt)failed()})
+}
+retry.onclick=()=>{
+ player.src=player.getAttribute('src')===clips[activeIndex].src ? clips[activeIndex].backup : clips[activeIndex].src
+ player.load()
+ playCurrent()
+}
 function closeVideo(){
  if(viewer.hidden)return
  viewer.hidden=true
  player.pause()
- player.removeAttribute('src')
- player.load()
+ attempt++
+ clearTimeout(timer)
+ preloadNext()
+ if(music.paused)music.play().catch(()=>{})
  duckMusic(false)
  button.focus({preventScroll:true})
 }
@@ -130,9 +180,7 @@ closeButton.onclick=closeVideo
 viewer.onclick=e=>{if(e.target===viewer)closeVideo()}
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeVideo()})
 player.onended=closeVideo
-player.onerror=()=>{
- if(!viewer.hidden && player.hasAttribute('src'))notice.textContent='视频加载失败，请关闭后重试'
-}
+player.onerror=failed
 // Fixed height and azimuth on the same cone as the lights.
 const branches=[.34,.63,.85,.41,.67,.88].map((height,index)=>[
  height, Math.PI/2-index*tau/clips.length
@@ -171,15 +219,10 @@ function hangOrnaments(elapsed,rotation){
 function playNext(){
  if(!viewer.hidden)return
  viewer.hidden=false
- closeButton.focus()
- notice.textContent=''
- duckMusic(true)
- player.src=clips[nextIndex].src
- player.onplaying=()=>{
-  player.onplaying=null
-  nextIndex=(nextIndex+1)%clips.length
- }
- player.play().catch(()=>{})
+ activeIndex=nextIndex
+ closeButton.focus({preventScroll:true})
+ if(player.error)player.load()
+ playCurrent()
 }
 let step=0
 button.onclick=()=>{
@@ -199,12 +242,14 @@ button.onclick=()=>{
   if(performance.now()-start>=3100)playNext()
   return
  }
+ preloadNext()
  start=performance.now()
 }
 function frame(now){
+ if(!viewer.hidden){requestAnimationFrame(frame);return}
  const t=now/1000,elapsed=start===null?-1:(now-start)/1000
  ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over'
- ctx.fillStyle=sky;ctx.fillRect(-w/2,-treeTop,w,h)
+ ctx.fillStyle=sky;ctx.fillRect(-w/2-1,-treeTop-1,w+2,h+2)
  ctx.globalCompositeOperation='lighter'
  for(const [x,y,z] of snow){
   light((x-.5)*w+10*Math.sin(t+y*88),((y+t*(.009+.035*z))%1)*h-treeTop,1+z*5,5,.25+.6*z)
