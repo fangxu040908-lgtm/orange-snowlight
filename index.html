@@ -42,12 +42,15 @@ canvas{display:block;bottom:auto}
 body>button{box-sizing:border-box}
 strong[style]{font-size:min(4.8vw,5vh,28px)!important}
 @media(max-height:450px){h1{top:calc(var(--top) + 2%)}span{bottom:calc(var(--bottom) + 2%);font-size:min(4vh,16px)}}
+#sound{inset:calc(var(--top) + 6px) 8px auto auto;width:auto;height:32px;padding:0 10px;color:#ffe6b6;background:#061427bb;border-radius:16px;font:13px sans-serif;z-index:1100}
+#sound[hidden]{display:none}
 </style>
-<canvas></canvas><audio loop preload="none" src="wishes.mp3"></audio><button><strong>Hello~</strong><h1>Merry Christmas</h1><span>小橘子，圣诞快乐</span></button>
+<canvas></canvas><audio loop preload="auto" playsinline src="wishes.mp3"></audio><button><strong>Hello~</strong><h1>Merry Christmas</h1><span>小橘子，圣诞快乐</span></button>
 <div class="viewer" hidden role="dialog" aria-label="视频播放">
 <button aria-label="关闭">×</button>
 <video controls preload="auto" playsinline webkit-playsinline x5-playsinline="true"></video><p></p><button id="retry" hidden>重新播放</button>
 </div>
+<button id="sound" hidden>开启音乐</button>
 <script>
 const canvas=document.querySelector('canvas'), ctx=canvas.getContext('2d')
 const message=document.querySelector('span'),button=document.querySelector('button')
@@ -105,21 +108,31 @@ const notes=['这是我给你准备的圣诞树~', `小橘子~
 希望我可以一直在你的身边~`]
 const music=document.querySelector('audio')
 const clips=Array.from({length:6},(_,i)=>({src:'mobile-'+(i+1)+'.mp4',backup:(i+1)+'.mp4',poster:(i+1)+'.jpg'}))
-let audioContext, gain
-function prepareMusic(){
- const AudioEngine=window.AudioContext || window.webkitAudioContext
- if(location.protocol==='file:' || !AudioEngine)return
- if(!audioContext){
-  audioContext=new AudioEngine()
-  gain=audioContext.createGain()
-  audioContext.createMediaElementSource(music).connect(gain).connect(audioContext.destination)
- }
- audioContext.resume().catch(()=>{})
+const sound=document.querySelector('#sound')
+let musicWanted=false
+let cacheStarted=false
+function startMusic(){
+ if(!musicWanted)return
+ if(music.error)music.load()
+ music.muted=false
+ music.play().catch(()=>{sound.hidden=!musicWanted})
 }
+music.onplaying=()=>{
+ sound.hidden=true
+ if(!cacheStarted){
+  cacheStarted=true
+  warmCache()
+ }
+}
+music.onpause=()=>{sound.hidden=!musicWanted}
+music.onerror=()=>{sound.hidden=!musicWanted}
+sound.onclick=startMusic
+document.addEventListener('visibilitychange',()=>{
+ if(!document.hidden && musicWanted)startMusic()
+})
+document.addEventListener('WeixinJSBridgeReady',startMusic)
 function duckMusic(active){
- const level=active ? 10**(-6/20) : 1
- if(gain)gain.gain.setTargetAtTime(level,audioContext.currentTime,.045)
- else music.volume=level
+ music.volume=active ? 10**(-6/20) : 1
 }
 const viewer=document.querySelector('.viewer')
 const player=viewer.querySelector('video')
@@ -170,7 +183,12 @@ function preloadNext(){
  else player.removeAttribute('src')
  player.load()
 }
-warmCache()
+setTimeout(()=>{
+ if(!cacheStarted){
+  cacheStarted=true
+  warmCache()
+ }
+},4000)
 function failed(){
  if(viewer.hidden)return
  clearTimeout(timer)
@@ -191,6 +209,7 @@ player.onplaying=()=>{
  notice.textContent=''
  retry.hidden=true
  duckMusic(true)
+ if(music.paused)startMusic()
  nextIndex=(activeIndex+1)%clips.length
 }
 function playCurrent(){
@@ -226,7 +245,7 @@ function closeVideo(){
  attempt++
  clearTimeout(timer)
  preloadNext()
- if(music.paused)music.play().catch(()=>{})
+ startMusic()
  duckMusic(false)
  button.focus({preventScroll:true})
 }
@@ -286,8 +305,8 @@ function playNext(){
 }
 let step=0
 button.onclick=()=>{
- prepareMusic()
- if(music.paused) music.play().catch(()=>{})
+ musicWanted=true
+ startMusic()
  const intro=button.querySelector('strong')
  if(step<notes.length){
   const next=document.createElement('strong')
