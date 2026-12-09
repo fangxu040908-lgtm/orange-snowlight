@@ -27,12 +27,12 @@ strong:after{content:'✦';display:block;font:18px Georgia;color:#ffc485;margin-
 .viewer{position:fixed;inset:0;z-index:1000;background:#020616ec;display:grid;place-items:center}
 .viewer[hidden]{display:none}
 .viewer button{width:48px;height:48px;inset:5% 4% auto auto;font-size:32px;z-index:1}
-video{width:96vw;height:80vh;object-fit:contain}.viewer p:empty{display:none}
+video{object-fit:contain}.viewer p:empty{display:none}
 :root{--top:env(safe-area-inset-top,0px);--bottom:env(safe-area-inset-bottom,0px)}
 h1{top:calc(var(--top) + 4%);font-size:min(10vw,5.4vh,68px)}
 span{bottom:calc(var(--bottom) + 5%);font-size:clamp(14px,4vw,20px)}
 .viewer button{top:var(--top);right:max(8px,env(safe-area-inset-right))}
-video{width:100vw;height:calc(var(--screen) - var(--top) - var(--bottom) - 96px)}
+video{width:auto;height:auto;max-width:60vw;max-height:calc(var(--screen) * .6);border-radius:10px;background:#000}
 body>button{padding:var(--top) 3vw var(--bottom)}
 @media (orientation:landscape){strong[style]{font-size:min(5.5vh,24px)!important;line-height:1.45!important}strong:after{margin-top:4px}}
 .viewer p{position:absolute;top:10%;pointer-events:none;color:white;text-shadow:0 1px 4px black}
@@ -45,7 +45,7 @@ strong[style]{font-size:min(4.8vw,5vh,28px)!important}
 #sound{inset:calc(var(--top) + 6px) 8px auto auto;width:auto;height:32px;padding:0 10px;color:#ffe6b6;background:#061427bb;border-radius:16px;font:13px sans-serif;z-index:1100}
 #sound[hidden]{display:none}
 </style>
-<canvas></canvas><audio loop preload="auto" playsinline></audio><button><strong>Hello~</strong><h1>Merry Christmas</h1><span>小橘子，圣诞快乐</span></button>
+<canvas></canvas><audio autoplay loop preload="auto" playsinline></audio><button><strong>Hello~</strong><h1>Merry Christmas</h1><span>小橘子，圣诞快乐</span></button>
 <div class="viewer" hidden role="dialog" aria-label="视频播放">
 <button aria-label="关闭">×</button>
 <video controls preload="auto" playsinline webkit-playsinline x5-playsinline="true"></video><p></p><button id="retry" hidden>重新播放</button>
@@ -109,7 +109,7 @@ const notes=['这是我给你准备的圣诞树~', `小橘子~
 const music=document.querySelector('audio')
 const clips=Array.from({length:6},(_,i)=>({src:'mobile-'+(i+1)+'.mp4',backup:(i+1)+'.mp4',poster:(i+1)+'.jpg'}))
 const sound=document.querySelector('#sound')
-let musicWanted=false
+let musicWanted=true
 let songReady=false
 let loadingSong=false
 let cacheStarted=false
@@ -122,39 +122,55 @@ function startMusic(){
  music.muted=false
  music.play().catch(()=>showSound('点击播放音乐'))
 }
-function loadSong(){
+function startVideoCache(){
+ if(cacheStarted)return
+ cacheStarted=true
+ warmCache()
+}
+function nativeMusic(){
+ music.src='full-song.mp3'
+ songReady=true
+ startMusic()
+ music.onprogress=()=>{
+  if(music.buffered.length && music.buffered.end(music.buffered.length-1)>=music.duration-.5)startVideoCache()
+ }
+}
+async function loadSong(){
  if(loadingSong)return
+ if(!window.MediaSource || !MediaSource.isTypeSupported('audio/mpeg') || !window.ReadableStream){
+  nativeMusic()
+  return
+ }
  loadingSong=true
- showSound('音乐加载中…')
- const request=new XMLHttpRequest()
- request.open('GET','full-song.mp3')
- request.responseType='arraybuffer'
- request.timeout=120000
- request.onprogress=e=>{
-  if(e.lengthComputable)showSound('音乐 '+Math.floor(e.loaded*100/e.total)+'%')
- }
- function failedSong(){
-  loadingSong=false
-  showSound('重试加载音乐')
- }
- request.onerror=request.ontimeout=failedSong
- request.onload=()=>{
-  if(request.status!==200 || request.response.byteLength!==2002174){
-   failedSong()
-   return
+ const stream=new MediaSource()
+ const url=URL.createObjectURL(stream)
+ const opened=new Promise(resolve=>stream.addEventListener('sourceopen',resolve,{once:true}))
+ music.src=url
+ songReady=true
+ startMusic()
+ try{
+  const response=await fetch('full-song.mp3',{priority:'high'})
+  if(!response.ok || !response.body)throw Error('audio unavailable')
+  await opened
+  const buffer=stream.addSourceBuffer('audio/mpeg')
+  const reader=response.body.getReader()
+  while(true){
+   const {value,done}=await reader.read()
+   if(done)break
+   await new Promise((resolve,reject)=>{
+    buffer.onupdateend=resolve
+    buffer.onerror=reject
+    buffer.appendBuffer(value)
+   })
   }
+  stream.endOfStream()
+  startVideoCache()
+ }catch{
+  URL.revokeObjectURL(url)
+  nativeMusic()
+ }finally{
   loadingSong=false
-  music.src=URL.createObjectURL(new Blob([request.response],{type:'audio/mpeg'}))
-  music.load()
-  songReady=true
-  sound.hidden=true
-  startMusic()
-  if(!cacheStarted){
-   cacheStarted=true
-   warmCache()
-  }
  }
- request.send()
 }
 music.onplaying=()=>{sound.hidden=true}
 music.onpause=()=>{if(musicWanted)showSound('继续播放音乐')}
@@ -171,6 +187,7 @@ document.addEventListener('visibilitychange',()=>{
  if(!document.hidden)startMusic()
 })
 document.addEventListener('WeixinJSBridgeReady',startMusic)
+document.addEventListener('touchend',startMusic,{passive:true})
 function duckMusic(active){
  music.volume=active ? 10**(-6/20) : 1
 }
@@ -226,7 +243,8 @@ function preloadNext(){
 if(localFile){
  music.src='wishes.mp3'
  songReady=true
- warmCache()
+ startMusic()
+ startVideoCache()
 }else{
  loadSong()
 }
@@ -365,6 +383,18 @@ button.onclick=()=>{
  preloadNext()
  start=performance.now()
 }
+function sparkle(x,y,r,alpha){
+ ctx.globalAlpha=alpha
+ ctx.fillStyle='#fff9db'
+ ctx.beginPath()
+ ctx.moveTo(x,y-r)
+ for(let i=1;i<8;i++){
+  const angle=i*tau/8
+  const length=i%2 ? r*.16 : r
+  ctx.lineTo(x+Math.sin(angle)*length*.72,y-Math.cos(angle)*length)
+ }
+ ctx.fill()
+}
 function frame(now){
  if(!viewer.hidden){requestAnimationFrame(frame);return}
  const t=now/1000,elapsed=start===null?-1:(now-start)/1000
@@ -386,9 +416,24 @@ function frame(now){
   const lit=Math.min(1,Math.max(0,(elapsed-2.7*(1-p.y))*4))
   const brightness=(.66+.32*depth)*(.78+.22*Math.sin(t*2+p.a*19))
   const alpha=lit*(p.ornament ? 1.65 : p.wire ? .86 : .64)
-  light(420*p.radius*Math.cos(angle),420*(p.y+p.radius*depth*.095),p.r*(1+.23*depth),p.color,brightness*alpha)
+  const x=420*p.radius*Math.cos(angle)
+  const y=420*(p.y+p.radius*depth*.095)
+  const pulse=p.wire ? Math.pow(.5+.5*Math.cos(p.y*26+t*3),8) : 0
+  light(x,y,p.r*(1+.23*depth+pulse*.65),p.color,brightness*alpha)
+  if(p.ornament && depth>0){
+   const glint=Math.max(0,Math.sin(t*2.5+p.a*13+p.y*18))**16
+   if(glint>.08)sparkle(x,y,4+glint*9,glint*lit)
+  }
  }
  if(elapsed>2.7){
+ for(let i=0;i<90;i++){
+  const age=(t*.14+i*.618)%1
+  const angle=i*2.4+age*3
+  const radius=(1-age)*185+28
+  const x=Math.cos(angle)*radius
+  const y=418*(1-age)+Math.sin(angle)*12
+  light(x,y,4+5*Math.sin(age*Math.PI),[4,7,8,9,2][i%5],Math.sin(age*Math.PI)*.78)
+ }
  const flash=Math.max(0,1-Math.abs(elapsed-3.1)*2)
  light(0,-9,78+flash*110,3,.65+.15*Math.sin(t*3)+flash)
  ctx.globalAlpha=1;ctx.fillStyle='#fff2b7';ctx.beginPath()
@@ -401,7 +446,7 @@ function frame(now){
   const age=elapsed-2.9
   for(let i=0;i<86;i++){
    const distance=(1-Math.exp(-age*2))*(50+i%13*9)
-   light(distance*Math.sin(i*7),distance*Math.cos(i*7)+age*age*46,6,4,1-age/1.7)
+   light(distance*Math.sin(i*7),distance*Math.cos(i*7)+age*age*46,9,[4,7,8,9,2][i%5],1-age/1.7)
   }
  }
  }
