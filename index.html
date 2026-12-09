@@ -31,7 +31,7 @@ strong:after{content:'✦';display:block;font:18px Georgia;color:#ffc485;margin-
 h1{top:calc(var(--top) + 4%);font-size:min(10vw,5.4vh,68px)}
 span{bottom:calc(var(--bottom) + 5%);font-size:clamp(14px,4vw,20px)}
 .viewer button{top:var(--top);right:max(8px,env(safe-area-inset-right))}
-.viewer img{width:auto;height:auto;max-width:60vw;max-height:calc(var(--screen) * .6);border-radius:10px;background:#000}
+.viewer img{width:var(--photo-width,auto);height:auto;max-width:96vw;max-height:calc(var(--screen) - var(--top) - var(--bottom) - 96px);object-fit:contain;border-radius:10px;background:#000}
 body>button{padding:var(--top) 3vw var(--bottom)}
 @media (orientation:landscape){strong[style]{font-size:min(5.5vh,24px)!important;line-height:1.45!important}strong:after{margin-top:4px}}
 body>button,.viewer{height:var(--screen);bottom:auto}
@@ -53,6 +53,14 @@ const canvas=document.querySelector('canvas'), ctx=canvas.getContext('2d')
 const message=document.querySelector('span'),button=document.querySelector('button')
 const tau=Math.PI*2,rand=Math.random
 let w,h,size,treeHeight,treeTop,start=null,sky
+function fitPhoto(){
+ const image=document.querySelector('.viewer img')
+ if(!image.naturalWidth)return
+ const aspect=image.naturalWidth/image.naturalHeight
+ const area=Number(document.documentElement.style.getPropertyValue('--photo-area'))
+ const width=Math.min(Math.sqrt(area*aspect),(area/(w*.6)-96)*aspect,w*.96)
+ image.style.setProperty('--photo-width',width+'px')
+}
 function resize(){
  const viewport=window.visualViewport
  w=document.documentElement.clientWidth
@@ -67,6 +75,8 @@ function resize(){
  canvas.style.height=h+'px' 
  document.documentElement.style.setProperty('--tree-top',treeTop+'px')
  document.documentElement.style.setProperty('--fruit',Math.min(68,size*.122)+'px')
+ document.documentElement.style.setProperty('--photo-area',w*usable*.6)
+ fitPhoto()
  const ratio=Math.min(devicePixelRatio,1.5,Math.sqrt(900000/(w*h)))
  canvas.width=w*ratio; canvas.height=h*ratio
  ctx.setTransform(canvas.width/w,0,0,canvas.height/h,0,0)
@@ -187,6 +197,7 @@ if(localFile){
 }
 const viewer=document.querySelector('.viewer')
 const photo=viewer.querySelector('img')
+photo.onload=fitPhoto
 const closeButton=viewer.querySelector('button')
 let nextIndex=0
 function closePhoto(){
